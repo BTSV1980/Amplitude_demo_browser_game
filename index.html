@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Byte Beasts — feed your monster</title>
+<meta name="description" content="Byte Beasts is a tiny browser game. Tap to feed your beast, deck it out with skins and power-ups, and grab the Premium Pass." />
+
+<!-- ============================================================
+     Amplitude — Analytics + Session Replay + Web Experiment
+     Unified smart loader (Browser SDK 2). Session Replay at 100%
+     sample rate + autocapture element interactions power Heatmaps.
+     ============================================================ -->
+<script src="https://cdn.amplitude.com/script/489b8daa6e1085b017c7d413f4eb9771.js"></script>
+<script>
+  (function () {
+    var API_KEY = "489b8daa6e1085b017c7d413f4eb9771";
+    var tries = 0;
+
+    function boot() {
+      // autocapture:true captures page views, sessions and element
+      // interactions (clicks). Heatmaps are built from Session Replay
+      // + these autocaptured clicks, so both must be on.
+      window.amplitude.init(API_KEY, {
+        fetchRemoteConfig: true,
+        autocapture: true
+      });
+      window.__ampReady = true;
+      if (window.__onAmpReady) window.__onAmpReady();
+    }
+
+    function waitForSessionReplay() {
+      tries++;
+      if (!window.amplitude) { return setTimeout(waitForSessionReplay, 50); }
+      if (window.sessionReplay && window.sessionReplay.plugin) {
+        // 100% capture so every demo session is replayable (and feeds heatmaps)
+        window.amplitude.add(window.sessionReplay.plugin({ sampleRate: 1 }));
+        boot();
+      } else if (tries < 60) {
+        setTimeout(waitForSessionReplay, 50);   // wait up to ~3s for the SR module
+      } else {
+        boot();   // fall back to remote-config-driven Session Replay
+      }
+    }
+    waitForSessionReplay();
+  })();
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600&family=Space+Mono:wght@700&display=swap" rel="stylesheet" />
+
+<style>
+  :root {
+    --bg:      #1a1030;
+    --bg-2:    #241544;
+    --panel:   #2c1a52;
+    --ink:     #f7f0ff;
+    --muted:   #b3a3d9;
+    --line:    rgba(179,163,217,0.18);
+    --lime:    #b9ff4d;
+    --magenta: #ff5cc8;
+    --gold:    #ffd23f;
+    --danger:  #ff7a7a;
+    --radius:  18px;
+    --shadow:  0 18px 50px rgba(0,0,0,0.45);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background:
+      radial-gradient(1200px 700px at 80% -10%, rgba(255,92,200,0.18), transparent 60%),
+      radial-gradient(900px 600px at 0% 110%, rgba(185,255,77,0.12), transparent 55%),
+      var(--bg);
+    color: var(--ink);
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(179,163,217,0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(179,163,217,0.05) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(circle at 50% 35%, #000 40%, transparent 80%);
+  }
+  h1,h2,h3, .display { font-family: "Fredoka", sans-serif; letter-spacing: .2px; }
+  button { font-family: inherit; cursor: pointer; }
+  .mono { font-family: "Space Mono", monospace; }
+
+  /* ---------- top bar ---------- */
+  header {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; align-items: center; gap: 18px;
+    padding: 14px 22px;
+    background: rgba(26,16,48,0.82);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .logo { display: flex; align-items: center; gap: 10px; font-family: "Fredoka"; font-weight: 700; font-size: 22px; }
+  .logo .spark { color: var(--lime); }
+  .logo b { color: var(--magenta); }
+  .wallet { margin-left: auto; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: var(--bg-2); border: 1px solid var(--line);
+    padding: 8px 13px; border-radius: 999px; font-size: 14px;
+  }
+  .chip .mono { font-size: 15px; }
+  .chip.bytes b { color: var(--lime); }
+  .chip.gems b { color: var(--gold); }
+  .btn {
+    border: none; border-radius: 12px; padding: 10px 16px; font-weight: 600; font-size: 14px;
+    color: #2a0f24; background: var(--lime); transition: transform .08s ease, filter .15s ease;
+  }
+  .btn:hover { filter: brightness(1.06); }
+  .btn:active { transform: translateY(1px) scale(.99); }
+  .btn.magenta { background: var(--magenta); color: #2a0f24; }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .btn.gold { background: var(--gold); color: #3a2a00; }
+  .btn:focus-visible { outline: 3px solid var(--lime); outline-offset: 2px; }
+
+  /* ---------- layout ---------- */
+  main { position: relative; z-index: 1; max-width: 1080px; margin: 0 auto; padding: 26px 20px 80px; }
+
+  /* ---------- hero / game ---------- */
+  .stage { text-align: center; padding: 26px 0 8px; }
+  .eyebrow { color: var(--magenta); font-weight: 600; letter-spacing: 2px; text-transform: uppercase; font-size: 12px; }
+  .stage h1 { font-size: clamp(30px, 6vw, 52px); margin: 8px 0 4px; line-height: 1.02; }
+  .stage h1 em { color: var(--lime); font-style: normal; }
+  .stage p.sub { color: var(--muted); margin: 6px auto 0; max-width: 540px; }
+
+  .beast-wrap { position: relative; display: inline-block; margin: 18px auto 6px; }
+  #beast {
+    width: 220px; height: 220px; border: none; background: transparent; padding: 0;
+    filter: drop-shadow(0 16px 30px rgba(255,92,200,0.35));
+    transition: transform .09s cubic-bezier(.34,1.56,.64,1);
+    touch-action: manipulation;
+  }
+  #beast.squish { transform: scale(.9, .86) translateY(8px); }
+  #beast:focus-visible { outline: 3px dashed var(--lime); outline-offset: 8px; border-radius: 50%; }
+  .feed-hint { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .levelbar { width: min(420px, 86%); height: 12px; border-radius: 999px; background: var(--bg-2);
+    border: 1px solid var(--line); margin: 16px auto 0; overflow: hidden; }
+  .levelbar > i { display: block; height: 100%; width: 12%; background: linear-gradient(90deg, var(--lime), var(--magenta)); transition: width .3s ease; }
+  .level-label { color: var(--muted); font-size: 13px; margin-top: 8px; }
+
+  .float {
+    position: absolute; left: 50%; top: 30%; transform: translateX(-50%);
+    font-family: "Space Mono"; font-weight: 700; color: var(--lime); pointer-events: none;
+    animation: floatUp .9s ease-out forwards; font-size: 18px; text-shadow: 0 2px 8px rgba(0,0,0,.4);
+  }
+  @keyframes floatUp { to { opacity: 0; transform: translate(-50%, -70px) scale(1.2); } }
+
+  .cta-row { display: flex; gap: 12px; justify-content: center; margin-top: 22px; flex-wrap: wrap; }
+
+  /* ---------- offer banner ---------- */
+  .offer {
+    margin: 30px auto 0; max-width: 760px;
+    display: flex; gap: 16px; align-items: center; justify-content: space-between;
+    background: linear-gradient(100deg, rgba(255,210,63,0.16), rgba(255,92,200,0.16));
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 20px;
+  }
+  .offer .t { font-family: "Fredoka"; font-weight: 600; font-size: 18px; }
+  .offer .s { color: var(--muted); font-size: 14px; }
+
+  /* ---------- store ---------- */
+  .store-head { display: flex; align-items: center; gap: 14px; margin: 40px 0 16px; flex-wrap: wrap; }
+  .store-head h2 { font-size: 26px; margin: 0; }
+  .search { margin-left: auto; display: flex; gap: 8px; }
+  .search input {
+    background: var(--bg-2); border: 1px solid var(--line); color: var(--ink);
+    border-radius: 12px; padding: 10px 14px; min-width: 220px; font-size: 14px;
+  }
+  .search input::placeholder { color: var(--muted); }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+  .tab {
+    background: var(--bg-2); border: 1px solid var(--line); color: var(--muted);
+    padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 500;
+  }
+  .tab.active { color: #2a0f24; background: var(--ink); border-color: transparent; font-weight: 600; }
+
+  .section-title { font-family: "Fredoka"; font-weight: 600; color: var(--muted); font-size: 14px;
+    text-transform: uppercase; letter-spacing: 1.5px; margin: 26px 0 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px; display: flex; flex-direction: column; gap: 8px; position: relative;
+    transition: transform .12s ease, border-color .15s ease;
+  }
+  .card:hover { transform: translateY(-3px); border-color: rgba(185,255,77,0.4); }
+  .card .art { font-size: 46px; line-height: 1; }
+  .card .name { font-family: "Fredoka"; font-weight: 600; font-size: 17px; }
+  .card .meta { color: var(--muted); font-size: 13px; }
+  .card .row { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+  .price { font-family: "Space Mono"; font-weight: 700; font-size: 17px; color: var(--lime); }
+  .price.pass { color: var(--gold); }
+  .wish { position: absolute; top: 12px; right: 12px; background: transparent; border: none; font-size: 20px; opacity: .55; }
+  .wish.on { opacity: 1; }
+  .reco { display: inline-block; font-size: 11px; color: var(--gold); border: 1px solid rgba(255,210,63,.4);
+    padding: 2px 8px; border-radius: 999px; margin-bottom: 2px; width: fit-content; }
+
+  /* ---------- modal ---------- */
+  .scrim {
+    position: fixed; inset: 0; z-index: 60; background: rgba(10,5,22,0.7); backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .scrim.open { display: flex; }
+  .modal {
+    background: var(--bg-2); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow);
+    width: 100%; max-width: 460px; padding: 24px; position: relative; max-height: 90vh; overflow: auto;
+  }
+  .modal.wide { max-width: 540px; }
+  .modal .x { position: absolute; top: 14px; right: 14px; background: transparent; border: none; color: var(--muted); font-size: 22px; }
+  .modal h3 { margin: 0 0 4px; font-size: 22px; }
+  .modal .art-lg { font-size: 64px; text-align: center; margin: 6px 0; }
+  .detail-meta { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 14px; }
+  .stars { color: var(--gold); }
+  .blurb { color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .reviews { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+  .reviews summary { cursor: pointer; color: var(--lime); font-weight: 600; font-size: 14px; }
+  .review { font-size: 13px; color: var(--muted); margin: 10px 0; }
+  .review b { color: var(--ink); }
+  .field { display: block; margin: 12px 0; }
+  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .field input {
+    width: 100%; background: var(--panel); border: 1px solid var(--line); color: var(--ink);
+    border-radius: 10px; padding: 11px 13px; font-size: 15px;
+  }
+  .field .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .id-preview { font-family: "Space Mono"; color: var(--lime); }
+  .pay-row { display: flex; gap: 10px; }
+  .pay-row .field { flex: 1; }
+  .summary {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 14px 0;
+    font-size: 14px;
+  }
+  .summary .line { display: flex; justify-content: space-between; margin: 4px 0; color: var(--muted); }
+  .summary .line.total { color: var(--ink); font-weight: 600; font-size: 16px; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+  .promo-row { display: flex; gap: 8px; }
+  .promo-row input { flex: 1; }
+  .wall-badge { font-size: 46px; text-align: center; }
+  .full { width: 100%; justify-content: center; display: flex; }
+  .center { text-align: center; }
+  .success-emoji { font-size: 60px; text-align: center; }
+  .foot { color: var(--muted); font-size: 13px; text-align: center; margin-top: 48px; }
+  .foot a { color: var(--lime); }
+  @media (prefers-reduced-motion: reduce) {
+    #beast, .card, .float { transition: none; animation: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><span class="spark">◆</span> BYTE&nbsp;<b>BEASTS</b></div>
+  <div class="wallet">
+    <span class="chip bytes" title="Bytes you've fed your beast">🍪 <span class="mono"><b id="bytesCount">0</b></span></span>
+    <span class="chip gems" title="Premium gems">💎 <span class="mono"><b id="gemsCount">0</b></span></span>
+    <button class="btn ghost" id="accountBtn">Sign in</button>
+  </div>
+</header>
+
+<main>
+  <!-- ===== Game stage ===== -->
+  <section class="stage">
+    <div class="eyebrow">Browser-native · no install</div>
+    <h1>Meet <em>Byte</em>, your hungry little monster.</h1>
+    <p class="sub">Tap to feed. Earn Bytes. Deck Byte out with skins, power-ups and the Premium Pass.</p>
+
+    <div class="beast-wrap">
+      <button id="beast" aria-label="Feed your Byte Beast">
+        <svg viewBox="0 0 200 200" width="220" height="220" xmlns="http://www.w3.org/2000/svg" role="img">
+          <defs>
+            <radialGradient id="bodyG" cx="50%" cy="35%" r="75%">
+              <stop offset="0%" stop-color="#caa6ff"/>
+              <stop offset="55%" stop-color="#8a5cf0"/>
+              <stop offset="100%" stop-color="#5a2fb0"/>
+            </radialGradient>
+          </defs>
+          <ellipse cx="100" cy="172" rx="58" ry="12" fill="rgba(0,0,0,0.35)"/>
+          <path d="M44 96c0-34 25-58 56-58s56 24 56 58c0 12-3 22-9 34-4 9-2 18-9 22-8 5-19-3-29-3s-22 9-30 3c-7-5-4-14-8-22-6-12-9-22-9-34z" fill="url(#bodyG)"/>
+          <path id="hornL" d="M64 46c-6-14-2-26 4-30 2 10 8 16 12 24z" fill="#b9ff4d"/>
+          <path d="M136 46c6-14 2-26-4-30-2 10-8 16-12 24z" fill="#b9ff4d"/>
+          <circle cx="80" cy="100" r="15" fill="#fff"/>
+          <circle cx="120" cy="100" r="15" fill="#fff"/>
+          <circle id="pupL" cx="83" cy="103" r="7" fill="#1a1030"/>
+          <circle id="pupR" cx="123" cy="103" r="7" fill="#1a1030"/>
+          <path id="mouth" d="M84 128q16 16 32 0" stroke="#1a1030" stroke-width="5" fill="none" stroke-linecap="round"/>
+          <circle cx="66" cy="122" r="7" fill="#ff5cc8" opacity="0.55"/>
+          <circle cx="134" cy="122" r="7" fill="#ff5cc8" opacity="0.55"/>
+        </svg>
+      </button>
+    </div>
+    <div class="feed-hint">👆 Tap Byte to feed it</div>
+
+    <div class="levelbar"><i id="levelFill"></i></div>
+    <div class="level-label">Level <b id="levelNum">1</b> · <span id="toNext">12</span> Bytes to next level</div>
+
+    <div class="cta-row">
+      <button class="btn magenta" id="openStoreBtn">🛒 Open the Store</button>
+      <button class="btn gold" id="passBtn">👑 Get Premium Pass</button>
+    </div>
+  </section>
+
+  <!-- ===== Offer banner ===== -->
+  <div class="offer" id="offerBanner" role="button" tabindex="0">
+    <div>
+      <div class="t">👑 Premium Pass — 20% off this week</div>
+      <div class="s">Auto-feed, 2× Bytes, exclusive skins and no ads. €7.99/mo.</div>
+    </div>
+    <button class="btn gold" id="offerCta">See the deal</button>
+  </div>
+
+  <!-- ===== Store ===== -->
+  <section id="store">
+    <div class="store-head">
+      <h2>🛒 Beast Store</h2>
+      <form class="search" id="searchForm">
+        <input id="searchInput" type="search" placeholder="Search skins, power-ups…" aria-label="Search the store" />
+        <button class="btn" type="submit">Search</button>
+      </form>
+    </div>
+
+    <div class="tabs" id="tabs"></div>
+    <div class="section-title" id="recoTitle">⭐ Recommended for you</div>
+    <div class="grid" id="recoGrid"></div>
+    <div class="section-title" id="catalogTitle">All items</div>
+    <div class="grid" id="catalogGrid"></div>
+  </section>
+
+  <p class="foot">
+    Byte Beasts is a demo experience built to showcase Amplitude Analytics, Session Replay &amp; Heatmaps.
+    All purchases are simulated — no real payment is taken.
+  </p>
+</main>
+
+<!-- ============ Modals ============ -->
+
+<!-- Sign-in -->
+<div class="scrim" id="signinScrim">
+  <div class="modal">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h3>Sign in to Byte Beasts</h3>
+    <p class="blurb">Play as a guest, or sign in to save your beast and sync across devices.</p>
+    <div class="field">
+      <label for="nameInput">Display name</label>
+      <input id="nameInput" type="text" placeholder="e.g. Olli" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label for="demoInput">Demo number</label>
+      <input id="demoInput" type="number" value="1" min="1" />
+      <div class="hint">Your Amplitude ID will be <span class="id-preview" id="idPreview">user_1_…</span></div>
+    </div>
+    <button class="btn full" id="doSignin">Sign in &amp; save my beast</button>
+    <button class="btn ghost full" id="doSignout" style="margin-top:10px; display:none;">Sign out</button>
+  </div>
+</div>
+
+<!-- Item detail -->
+<div class="scrim" id="itemScrim">
+  <div class="modal">
+    <button class="x" data-close aria-label="Close">×</button>
+    <button class="wish" id="detailWish" aria-label="Add to wishlist">♡</button>
+    <div class="art-lg" id="detailArt">✨</div>
+    <h3 id="detailName">Item</h3>
+    <div class="detail-meta">
+      <span class="stars" id="detailStars">★★★★★</span>
+      <span id="detailRating">4.8</span>
+      <span>·</span>
+      <span id="detailType">Cosmetic Skins</span>
+    </div>
+    <p class="blurb" id="detailBlurb"></p>
+    <div class="row" style="display:flex; align-items:center; justify-content:space-between; margin:10px 0;">
+      <span class="price" id="detailPrice">€2.99</span>
+      <button class="btn magenta" id="detailBuy">Buy now</button>
+    </div>
+    <details class="reviews" id="reviewsBox">
+      <summary>Read player reviews</summary>
+      <div id="reviewList"></div>
+    </details>
+  </div>
+</div>
+
+<!-- Sign-up wall (friction) -->
+<div class="scrim" id="wallScrim">
+  <div class="modal center">
+    <button class="x" data-close aria-label="Close">×</button>
+    <div class="wall-badge">🔒</div>
+    <h3>Create an account to buy</h3>
+    <p class="blurb">You need a Byte Beasts account to complete your purchase and keep your items safe.</p>
+    <div class="field" style="text-align:left;">
+      <label for="wallName">Pick a display name</label>
+      <input id="wallName" type="text" placeholder="e.g. Olli" autocomplete="off" />
+      <div class="hint">Amplitude ID: <span class="id-preview" id="wallIdPreview">user_1_…</span></div>
+    </div>
+    <button class="btn full" id="wallCreate">Create account &amp; continue</button>
+    <button class="btn ghost full" id="wallLater" style="margin-top:10px;">Maybe later</button>
+  </div>
+</div>
+
+<!-- Payment -->
+<div class="scrim" id="payScrim">
+  <div class="modal wide">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h3>Checkout</h3>
+    <div class="summary" id="paySummary"></div>
+
+    <div class="field">
+      <label for="cardName">Name on card</label>
+      <input id="cardName" type="text" placeholder="Demo Player" autocomplete="off" />
+    </div>
+    <div class="field">
+      <label for="cardNum">Card number</label>
+      <input id="cardNum" type="text" placeholder="4242 4242 4242 4242" inputmode="numeric" autocomplete="off" />
+    </div>
+    <div class="pay-row">
+      <div class="field"><label for="cardExp">Expiry</label><input id="cardExp" type="text" placeholder="12/29" autocomplete="off" /></div>
+      <div class="field"><label for="cardCvc">CVC</label><input id="cardCvc" type="text" placeholder="123" autocomplete="off" /></div>
+    </div>
+    <div class="field">
+      <label for="promoInput">Promo code</label>
+      <div class="promo-row">
+        <input id="promoInput" type="text" placeholder="Try BYTE10" autocomplete="off" />
+        <button class="btn ghost" id="applyPromo" type="button">Apply</button>
+      </div>
+      <div class="hint" id="promoMsg"></div>
+    </div>
+    <button class="btn magenta full" id="payNow">Pay <span id="payAmount"></span></button>
+    <p class="hint center" style="margin-top:10px;">Demo only — do not enter a real card. Any value works.</p>
+  </div>
+</div>
+
+<!-- Success -->
+<div class="scrim" id="successScrim">
+  <div class="modal center">
+    <button class="x" data-close aria-label="Close">×</button>
+    <div class="success-emoji">🎉</div>
+    <h3>Purchase complete!</h3>
+    <p class="blurb" id="successMsg">Your item is now equipped on Byte.</p>
+    <button class="btn full" data-close>Back to the game</button>
+  </div>
+</div>
+
+<script>
+/* =========================================================================
+   Byte Beasts — game + Amplitude event wiring
+   Event names & property names match the `byte_beasts` taxonomy exactly.
+   ========================================================================= */
+
+// ---- safe track helper (queues until SDK ready via the stub) -------------
+function track(name, props) {
+  try { if (window.amplitude) window.amplitude.track(name, props || {}); } catch (e) {}
+}
+function identify(props) {
+  try {
+    if (window.amplitude && window.amplitude.Identify) {
+      var id = new window.amplitude.Identify();
+      Object.keys(props).forEach(function (k) { id.set(k, props[k]); });
+      window.amplitude.identify(id);
+    }
+  } catch (e) {}
+}
+
+// ---- catalog -------------------------------------------------------------
+var CATALOG = [
+  { id:"ITEM_001", name:"Galaxy Skin",    art:"🌌", type:"Cosmetic Skins",  price:2.99, rating:4.8, reco:true,  blurb:"Wrap Byte in swirling nebulae. Cosmetic only — pure drip." },
+  { id:"ITEM_002", name:"Lava Skin",      art:"🌋", type:"Cosmetic Skins",  price:2.99, rating:4.6, reco:false, blurb:"Molten glow that pulses when Byte is fed." },
+  { id:"ITEM_003", name:"Crystal Skin",   art:"💠", type:"Cosmetic Skins",  price:3.99, rating:4.9, reco:true,  blurb:"Refracted, shimmering and very rare." },
+  { id:"ITEM_010", name:"2× Byte Boost",  art:"⚡", type:"Power-Ups",       price:1.99, rating:4.5, reco:false, blurb:"Double every feed for 24 hours." },
+  { id:"ITEM_011", name:"Auto-Feeder",    art:"🤖", type:"Power-Ups",       price:4.99, rating:4.7, reco:true,  blurb:"Byte feeds itself while you're away." },
+  { id:"ITEM_012", name:"Mega Magnet",    art:"🧲", type:"Power-Ups",       price:2.49, rating:4.3, reco:false, blurb:"Pulls in stray Bytes automatically." },
+  { id:"ITEM_020", name:"Pouch of Gems",  art:"💰", type:"Gem Packs",       price:0.99, rating:4.9, reco:false, blurb:"100 gems to spend on anything in the store.", gems:100 },
+  { id:"ITEM_021", name:"Sack of Gems",   art:"💰", type:"Gem Packs",       price:4.99, rating:4.8, reco:true,  blurb:"550 gems — best everyday value.", gems:550 },
+  { id:"ITEM_022", name:"Chest of Gems",  art:"🪙", type:"Gem Packs",       price:9.99, rating:4.9, reco:false, blurb:"1,200 gems for the serious collector.", gems:1200 },
+  { id:"ITEM_030", name:"Premium Pass",   art:"👑", type:"Premium Pass",    price:7.99, rating:4.7, reco:true,  blurb:"Monthly subscription: 2× Bytes, auto-feed, exclusive skins, no ads.", pass:true },
+  { id:"ITEM_040", name:"Summer Bundle",  art:"🏖️", type:"Seasonal Bundles", price:5.99, rating:4.6, reco:false, blurb:"Beach skin + cooler power-up + 200 gems." },
+  { id:"ITEM_041", name:"Starter Bundle", art:"🎁", type:"Seasonal Bundles", price:3.49, rating:4.8, reco:true,  blurb:"Everything a new beast-keeper needs." }
+];
+var CATEGORIES = ["Cosmetic Skins", "Power-Ups", "Gem Packs", "Premium Pass", "Seasonal Bundles"];
+var PROCESSING_FEE = 0.30;
+var REVIEWS = [
+  { who:"PixelPamela", txt:"Byte looks incredible with this. Worth it." },
+  { who:"GuardianGus",  txt:"Bought it in 2 taps, no regrets." },
+  { who:"NovaNa",       txt:"Wish I'd grabbed it sooner — total game-changer." }
+];
+
+// ---- state ---------------------------------------------------------------
+var state = {
+  bytes: 0, gems: 0, level: 1,
+  selected: null,
+  pendingDiscount: 0,
+  user: null            // { name, demoNumber, userId } when signed in
+};
+function bytesForLevel(l) { return Math.round(12 * Math.pow(1.6, l - 1)); }
+
+function todayStamp() { return new Date().toISOString().split("T")[0].replace(/-/g, ""); }
+function generateUserId(name, demoNumber) {
+  var clean = (name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "") || "user";
+  return clean + "_" + (demoNumber || 1) + "_" + todayStamp();
+}
+function isRegistered() { return !!state.user; }
+
+// ---- persistence ---------------------------------------------------------
+function save() {
+  try {
+    localStorage.setItem("bb_state", JSON.stringify({
+      bytes: state.bytes, gems: state.gems, level: state.level, user: state.user, day: todayStamp()
+    }));
+  } catch (e) {}
+}
+function restore() {
+  try {
+    var raw = localStorage.getItem("bb_state");
+    if (!raw) return;
+    var s = JSON.parse(raw);
+    if (s.day !== todayStamp()) {           // user IDs are scoped to the day
+      state.bytes = s.bytes || 0; state.gems = s.gems || 0; state.level = s.level || 1;
+      return;
+    }
+    state.bytes = s.bytes || 0; state.gems = s.gems || 0; state.level = s.level || 1; state.user = s.user || null;
+  } catch (e) {}
+}
+function hasPurchasedBefore() { try { return localStorage.getItem("bb_purchased") === "1"; } catch (e) { return false; } }
+function markPurchased() { try { localStorage.setItem("bb_purchased", "1"); } catch (e) {} }
+function isReturningPlayer() { try { return localStorage.getItem("bb_seen") === "1"; } catch (e) { return false; } }
+function markSeen() { try { localStorage.setItem("bb_seen", "1"); } catch (e) {} }
+
+// ---- rendering -----------------------------------------------------------
+var $ = function (id) { return document.getElementById(id); };
+function fmt(n) { return "€" + n.toFixed(2); }
+function starStr(r) { var full = Math.round(r); return "★★★★★".slice(0, full) + "☆☆☆☆☆".slice(0, 5 - full); }
+
+function renderWallet() {
+  $("bytesCount").textContent = state.bytes.toLocaleString();
+  $("gemsCount").textContent = state.gems.toLocaleString();
+  var need = bytesForLevel(state.level);
+  var pct = Math.min(100, Math.round((state.bytes % need) / need * 100));
+  $("levelFill").style.width = Math.max(8, pct) + "%";
+  $("levelNum").textContent = state.level;
+  $("toNext").textContent = Math.max(0, need - (state.bytes % need));
+}
+function renderAccountBtn() {
+  $("accountBtn").textContent = isRegistered() ? ("👤 " + state.user.name) : "Sign in";
+}
+function cardHtml(item) {
+  var priceCls = item.pass ? "price pass" : "price";
+  return '<div class="card" data-id="' + item.id + '" role="button" tabindex="0">' +
+    (item.reco ? '<span class="reco">Recommended</span>' : '') +
+    '<button class="wish" data-wish="' + item.id + '" aria-label="Wishlist">♡</button>' +
+    '<div class="art">' + item.art + '</div>' +
+    '<div class="name">' + item.name + '</div>' +
+    '<div class="meta">' + item.type + ' · <span class="stars">' + starStr(item.rating) + '</span> ' + item.rating + '</div>' +
+    '<div class="row"><span class="' + priceCls + '">' + fmt(item.price) + (item.pass ? '/mo' : '') + '</span>' +
+    '<button class="btn" data-view="' + item.id + '">View</button></div></div>';
+}
+function renderStore(filterCat, searchList) {
+  var list = searchList || CATALOG;
+  if (filterCat && filterCat !== "All" && !searchList) list = CATALOG.filter(function (i) { return i.type === filterCat; });
+  $("catalogGrid").innerHTML = list.map(cardHtml).join("");
+  // recommended row (hidden during search)
+  var recos = CATALOG.filter(function (i) { return i.reco; }).slice(0, 4);
+  $("recoGrid").innerHTML = recos.map(cardHtml).join("");
+  var searching = !!searchList;
+  $("recoTitle").style.display = searching ? "none" : "block";
+  $("recoGrid").style.display = searching ? "none" : "grid";
+  $("catalogTitle").textContent = searching ? (list.length + " result" + (list.length === 1 ? "" : "s")) : "All items";
+}
+function renderTabs() {
+  var cats = ["All"].concat(CATEGORIES);
+  $("tabs").innerHTML = cats.map(function (c, i) {
+    return '<button class="tab' + (i === 0 ? ' active' : '') + '" data-cat="' + c + '">' + c + '</button>';
+  }).join("");
+}
+
+// =========================================================================
+//  GAME LOOP — feed the beast
+// =========================================================================
+var beast = $("beast");
+function feed(e) {
+  var gain = 1;
+  state.bytes += gain;
+  // floating +Bytes
+  var f = document.createElement("div");
+  f.className = "float"; f.textContent = "+" + gain;
+  f.style.left = (45 + Math.random() * 10) + "%";
+  beast.parentElement.appendChild(f);
+  setTimeout(function () { f.remove(); }, 900);
+  // squish
+  beast.classList.add("squish");
+  setTimeout(function () { beast.classList.remove("squish"); }, 100);
+  // level up when cumulative Bytes cross the next threshold
+  while (state.bytes >= cumNeeded(state.level + 1)) { state.level++; }
+  renderWallet(); save();
+}
+function cumNeeded(level) { var t = 0; for (var l = 1; l < level; l++) t += bytesForLevel(l); return t; }
+beast.addEventListener("click", feed);
+
+// =========================================================================
+//  STORE interactions
+// =========================================================================
+function openStore() {
+  document.getElementById("store").scrollIntoView({ behavior: "smooth" });
+  track("Store Section Browsed", { store_section: "All", items_shown: CATALOG.length });
+}
+$("openStoreBtn").addEventListener("click", openStore);
+
+$("tabs").addEventListener("click", function (e) {
+  var t = e.target.closest(".tab"); if (!t) return;
+  document.querySelectorAll(".tab").forEach(function (x) { x.classList.remove("active"); });
+  t.classList.add("active");
+  var cat = t.dataset.cat;
+  renderStore(cat);
+  var shown = cat === "All" ? CATALOG.length : CATALOG.filter(function (i) { return i.type === cat; }).length;
+  track("Store Section Browsed", { store_section: cat, items_shown: shown });
+});
+
+$("searchForm").addEventListener("submit", function (e) {
+  e.preventDefault();
+  var q = $("searchInput").value.trim();
+  if (!q) { renderStore("All"); return; }
+  var res = CATALOG.filter(function (i) {
+    return (i.name + " " + i.type).toLowerCase().indexOf(q.toLowerCase()) !== -1;
+  });
+  renderStore(null, res);
+  track("Store Searched", { search_query: q, results_returned: res.length });
+});
+
+// delegate clicks on store grids (view / wishlist / card / recommended)
+document.getElementById("store").addEventListener("click", function (e) {
+  var wishBtn = e.target.closest("[data-wish]");
+  if (wishBtn) {
+    e.stopPropagation();
+    wishBtn.classList.toggle("on");
+    wishBtn.textContent = wishBtn.classList.contains("on") ? "♥" : "♡";
+    var it = byId(wishBtn.dataset.wish);
+    if (it) track("Item Wishlisted", { sku_id: it.id, item_type: it.type });
+    return;
+  }
+  var viewBtn = e.target.closest("[data-view]");
+  var card = e.target.closest(".card");
+  var id = viewBtn ? viewBtn.dataset.view : (card ? card.dataset.id : null);
+  if (!id) return;
+  var fromReco = !!(card && card.closest("#recoGrid"));
+  if (fromReco) { var ri = byId(id); if (ri) track("Recommended Item Clicked", { sku_id: ri.id, item_type: ri.type }); }
+  openItem(id);
+});
+
+function byId(id) { return CATALOG.filter(function (i) { return i.id === id; })[0]; }
+
+// =========================================================================
+//  ITEM DETAIL
+// =========================================================================
+function openItem(id) {
+  var it = byId(id); if (!it) return;
+  state.selected = it;
+  $("detailArt").textContent = it.art;
+  $("detailName").textContent = it.name;
+  $("detailStars").textContent = starStr(it.rating);
+  $("detailRating").textContent = it.rating;
+  $("detailType").textContent = it.type;
+  $("detailBlurb").textContent = it.blurb;
+  $("detailPrice").textContent = fmt(it.price) + (it.pass ? " / month" : "");
+  $("detailWish").textContent = "♡"; $("detailWish").classList.remove("on");
+  $("reviewList").innerHTML = REVIEWS.map(function (r) {
+    return '<div class="review"><b>' + r.who + '</b> · ' + starStr(it.rating) + '<br>' + r.txt + '</div>';
+  }).join("");
+  $("reviewsBox").open = false;
+  openScrim("itemScrim");
+  track("Premium Item Viewed", { sku_id: it.id, item_type: it.type, item_price_eur: it.price, item_rating: it.rating });
+}
+$("reviewsBox").addEventListener("toggle", function () {
+  if ($("reviewsBox").open && state.selected) {
+    track("Item Reviews Read", { sku_id: state.selected.id, item_type: state.selected.type });
+  }
+});
+$("detailWish").addEventListener("click", function () {
+  var on = $("detailWish").classList.toggle("on");
+  $("detailWish").textContent = on ? "♥" : "♡";
+  if (on && state.selected) track("Item Wishlisted", { sku_id: state.selected.id, item_type: state.selected.type });
+});
+$("detailBuy").addEventListener("click", function () { startPurchase(state.selected); });
+
+// =========================================================================
+//  OFFER banner  → Premium Pass
+// =========================================================================
+function viewOffer() {
+  track("Offer Viewed", { offer_type: "free_trial", offer_pct: 0.20, discount_value_eur: +(7.99 * 0.20).toFixed(2) });
+  openItem("ITEM_030");
+}
+$("offerBanner").addEventListener("click", viewOffer);
+$("offerCta").addEventListener("click", function (e) { e.stopPropagation(); viewOffer(); });
+$("passBtn").addEventListener("click", function () { openItem("ITEM_030"); });
+
+// =========================================================================
+//  PURCHASE FLOW  (the funnel + friction)
+// =========================================================================
+function startPurchase(item) {
+  if (!item) return;
+  state.selected = item;
+  closeScrim("itemScrim");
+  track("Purchase Started", {
+    sku_id: item.id, item_type: item.type, item_price_eur: item.price, order_value_eur: item.price
+  });
+  // Registered players skip the wall; guests hit Account Sign-Up Required.
+  if (isRegistered()) {
+    openPayment(item);
+  } else {
+    track("Account Sign-Up Required", { sku_id: item.id, item_type: item.type, order_value_eur: item.price });
+    $("wallName").value = "";
+    $("wallIdPreview").textContent = generateUserId("", 1);
+    openScrim("wallScrim");
+  }
+}
+$("wallName").addEventListener("input", function () {
+  $("wallIdPreview").textContent = generateUserId($("wallName").value, 1);
+});
+$("wallCreate").addEventListener("click", function () {
+  var name = $("wallName").value.trim() || "Player";
+  signIn(name, 1);
+  closeScrim("wallScrim");
+  openPayment(state.selected);
+});
+$("wallLater").addEventListener("click", function () {
+  closeScrim("wallScrim");
+  if (state.selected) track("Purchase Abandoned", { sku_id: state.selected.id, item_type: state.selected.type, order_value_eur: state.selected.price });
+});
+
+function payTotals() {
+  var item = state.selected;
+  var base = item.price;
+  var discount = state.pendingDiscount || 0;
+  var total = Math.max(0, base + PROCESSING_FEE - discount);
+  return { base: base, fee: PROCESSING_FEE, vat: 0, discount: discount, total: +total.toFixed(2) };
+}
+function renderSummary() {
+  var t = payTotals(); var item = state.selected;
+  var rows = '<div class="line"><span>' + item.name + (item.pass ? " (monthly)" : "") + '</span><span>' + fmt(t.base) + '</span></div>' +
+             '<div class="line"><span>Processing fee</span><span>' + fmt(t.fee) + '</span></div>' +
+             '<div class="line"><span>VAT</span><span>' + fmt(t.vat) + '</span></div>';
+  if (t.discount > 0) rows += '<div class="line"><span>Promo discount</span><span>−' + fmt(t.discount) + '</span></div>';
+  rows += '<div class="line total"><span>Total</span><span>' + fmt(t.total) + '</span></div>';
+  $("paySummary").innerHTML = rows;
+  $("payAmount").textContent = fmt(t.total);
+}
+function openPayment(item) {
+  if (!item) return;
+  state.selected = item;
+  state.pendingDiscount = 0;
+  $("promoInput").value = ""; $("promoMsg").textContent = "";
+  renderSummary();
+  openScrim("payScrim");
+  var t = payTotals();
+  track("Payment Started", {
+    sku_id: item.id, item_type: item.type, order_value_eur: item.price,
+    processing_fee: t.fee, vat_amount: t.vat, total_charged_eur: t.total,
+    fee_waived: false, payment_method_saved: isRegistered()
+  });
+}
+$("applyPromo").addEventListener("click", function () {
+  var code = $("promoInput").value.trim().toUpperCase();
+  var applied = code === "BYTE10";
+  var discount = applied ? +(state.selected.price * 0.10).toFixed(2) : 0;
+  state.pendingDiscount = discount;
+  $("promoMsg").textContent = applied ? ("Code applied — you saved " + fmt(discount)) : (code ? "That code isn't valid." : "Enter a code first.");
+  $("promoMsg").style.color = applied ? "var(--lime)" : "var(--danger)";
+  renderSummary();
+  if (code) track("Promo Code Entered", { promo_code_attempted: true, promo_code_applied: applied, discount_value_eur: discount });
+});
+$("payNow").addEventListener("click", function () {
+  var item = state.selected; var t = payTotals();
+  var first = !hasPurchasedBefore();
+  track("Purchase Completed", {
+    transaction_id: "ORD_" + todayStamp() + "_" + Math.floor(Math.random() * 100000),
+    sku_id: item.id, item_type: item.type, total_charged_eur: t.total, is_first_purchase: first
+  });
+  markPurchased();
+  if (item.gems) { state.gems += item.gems; }
+  renderWallet(); save();
+  closeScrim("payScrim");
+  $("successMsg").textContent = item.gems
+    ? (item.gems.toLocaleString() + " gems added to your wallet!")
+    : ("“" + item.name + "” is now equipped on Byte.");
+  openScrim("successScrim");
+});
+
+// =========================================================================
+//  SIGN-IN
+// =========================================================================
+function signIn(name, demoNumber) {
+  var userId = generateUserId(name, demoNumber);
+  state.user = { name: name, demoNumber: demoNumber, userId: userId };
+  try { window.amplitude && window.amplitude.setUserId(userId); } catch (e) {}
+  identify({ is_registered_player: true });
+  renderAccountBtn(); save();
+}
+function signOut() {
+  state.user = null;
+  try { window.amplitude && window.amplitude.reset(); } catch (e) {}
+  identify({ is_registered_player: false });
+  renderAccountBtn(); save();
+}
+$("accountBtn").addEventListener("click", function () {
+  $("nameInput").value = isRegistered() ? state.user.name : "";
+  $("demoInput").value = isRegistered() ? state.user.demoNumber : 1;
+  $("idPreview").textContent = generateUserId($("nameInput").value, $("demoInput").value);
+  $("doSignout").style.display = isRegistered() ? "flex" : "none";
+  openScrim("signinScrim");
+});
+function refreshIdPreview() { $("idPreview").textContent = generateUserId($("nameInput").value, $("demoInput").value); }
+$("nameInput").addEventListener("input", refreshIdPreview);
+$("demoInput").addEventListener("input", refreshIdPreview);
+$("doSignin").addEventListener("click", function () {
+  signIn($("nameInput").value.trim() || "Player", $("demoInput").value || 1);
+  closeScrim("signinScrim");
+});
+$("doSignout").addEventListener("click", function () { signOut(); closeScrim("signinScrim"); });
+
+// =========================================================================
+//  Modal plumbing
+// =========================================================================
+function openScrim(id) { $(id).classList.add("open"); }
+function closeScrim(id) { $(id).classList.remove("open"); }
+document.querySelectorAll(".scrim").forEach(function (scrim) {
+  scrim.addEventListener("click", function (e) {
+    if (e.target === scrim || e.target.hasAttribute("data-close") || e.target.closest("[data-close]")) {
+      // Abandon tracking if the payment sheet is dismissed without paying
+      if (scrim.id === "payScrim" && state.selected) {
+        track("Purchase Abandoned", { sku_id: state.selected.id, item_type: state.selected.type, order_value_eur: state.selected.price });
+      }
+      scrim.classList.remove("open");
+    }
+  });
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") document.querySelectorAll(".scrim.open").forEach(function (s) { s.classList.remove("open"); });
+});
+
+// =========================================================================
+//  session_ended
+// =========================================================================
+var ended = false;
+function endSession() { if (ended) return; ended = true; track("session_ended", {}); }
+window.addEventListener("beforeunload", endSession);
+document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") track("session_ended", {}); });
+
+// =========================================================================
+//  BOOT
+// =========================================================================
+function init() {
+  restore();
+  renderTabs();
+  renderStore("All");
+  renderWallet();
+  renderAccountBtn();
+
+  // re-assert identity for returning signed-in users
+  if (isRegistered()) {
+    try { window.amplitude && window.amplitude.setUserId(state.user.userId); } catch (e) {}
+    identify({ is_registered_player: true });
+  } else {
+    identify({ is_registered_player: false });
+  }
+
+  // Step 1 of the funnel
+  track("Game Started", { is_returning_player: isReturningPlayer() });
+  markSeen();
+}
+window.__onAmpReady = init;
+// In case the SDK was already ready before this script ran:
+if (window.__ampReady) init();
+</script>
+</body>
+</html>
